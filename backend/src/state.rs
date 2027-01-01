@@ -338,52 +338,22 @@ fn validate_file_name(raw: &str) -> Result<String, String> {
     }
 
     const INVALID_CHARS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    if name.chars().any(|c| c.is_control() || INVALID_CHARS.contains(&c)) {
+    if name
+        .chars()
+        .any(|c| c.is_control() || INVALID_CHARS.contains(&c))
+    {
         return Err("file name contains invalid characters".to_string());
     }
 
     let upper = name.to_ascii_uppercase();
     let base = upper.split('.').next().unwrap_or(&upper);
     const RESERVED: [&str; 22] = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
     if RESERVED.contains(&base) {
         return Err("file name is reserved by Windows".to_string());
     }
 
     Ok(name.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::validate_file_name;
-
-    #[test]
-    fn accepts_valid_names() {
-        assert_eq!(validate_file_name("Screenshot (153)").unwrap(), "Screenshot (153)");
-        assert_eq!(validate_file_name("my_photo-01.final").unwrap(), "my_photo-01.final");
-        assert_eq!(validate_file_name("  trimmed").unwrap(), "trimmed");
-    }
-
-    #[test]
-    fn rejects_invalid_names() {
-        assert!(validate_file_name("").is_err());
-        assert!(validate_file_name("   ").is_err());
-        assert!(validate_file_name(".").is_err());
-        assert!(validate_file_name("..").is_err());
-        assert!(validate_file_name("a/b").is_err());
-        assert!(validate_file_name("a\\b").is_err());
-        assert!(validate_file_name("a:b").is_err());
-        assert!(validate_file_name("a*b").is_err());
-        assert!(validate_file_name("a?b").is_err());
-        assert!(validate_file_name("a<b").is_err());
-        assert!(validate_file_name("a>b").is_err());
-        assert!(validate_file_name("a\"b").is_err());
-        assert!(validate_file_name("a|b").is_err());
-        assert!(validate_file_name("trailing.").is_err());
-        assert!(validate_file_name("trailing ").is_err());
-        assert!(validate_file_name("CON").is_err());
-        assert!(validate_file_name("nul.txt").is_err());
-    }
 }

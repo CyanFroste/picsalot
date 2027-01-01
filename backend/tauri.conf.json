@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "picsalot",
+  "productName": "Picsalot",
   "identifier": "com.cyan.picsalot",
   "build": {
     "beforeDevCommand": "pnpm vite:dev",
