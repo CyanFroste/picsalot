@@ -1,4 +1,4 @@
-use crate::types::Picture;
+use crate::types::{Picture, ProcessResult};
 use crate::utils::ThumbnailManager;
 use anyhow::Result;
 use futures::stream;
@@ -6,6 +6,7 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use image::{ImageFormat, ImageReader};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -87,9 +88,14 @@ impl State {
 
                 // generate thumbnail
                 let thumbnail = thumbnail_manager.get(&path).await;
+                let name = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
 
                 Some(Picture {
                     path,
+                    name,
                     thumbnail,
                     h,
                     w,
@@ -118,53 +124,116 @@ impl State {
         &self,
         items: Vec<Picture>,
         progress_channel: Channel<String>,
-    ) -> Vec<String> {
+    ) -> ProcessResult {
         let limit = Arc::new(Semaphore::new(16));
+        let mut seen_outputs: HashSet<String> = HashSet::new();
+        let mut failed: Vec<String> = Vec::new();
+        let mut valid_items: Vec<(Picture, PathBuf, String, ImageFormat)> = Vec::new();
 
-        let res: Vec<Option<String>> = stream::iter(items)
-            .map(|item| {
+        for item in items {
+            let path_display = item.path.to_string_lossy().to_string();
+
+            let file_name = match validate_file_name(&item.name) {
+                Ok(name) => name,
+                Err(err) => {
+                    _ = progress_channel.send(path_display.clone());
+                    failed.push(format!("[{path_display}] {err}"));
+                    continue;
+                }
+            };
+
+            let Some(parent) = item.path.parent() else {
+                _ = progress_channel.send(path_display.clone());
+                failed.push(format!("[{path_display}] missing parent directory"));
+                continue;
+            };
+            let output_dir = parent.join(format!("{}-output", self.app_name));
+
+            let format = match ImageReader::open(&item.path)
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.format().ok_or_else(|| "unknown image format".to_string()))
+            {
+                Ok(fmt) => fmt,
+                Err(err) => {
+                    _ = progress_channel.send(path_display.clone());
+                    failed.push(format!("[{path_display}] {err}"));
+                    continue;
+                }
+            };
+
+            let ext = match format {
+                ImageFormat::Jpeg => "jpg",
+                ImageFormat::Png => "png",
+                ImageFormat::WebP => "webp",
+                ImageFormat::Gif => "gif",
+                _ => "img",
+            };
+
+            let output_path = output_dir.join(format!("{file_name}.{ext}"));
+            let output_key = output_path.to_string_lossy().to_lowercase();
+
+            if !seen_outputs.insert(output_key) {
+                _ = progress_channel.send(path_display.clone());
+                failed.push(format!(
+                    "[{path_display}] duplicate output file name: {file_name}.{ext}"
+                ));
+                continue;
+            }
+
+            valid_items.push((item, output_dir, format!("{file_name}.{ext}"), format));
+        }
+
+        let res: Vec<(PathBuf, Option<String>)> = stream::iter(valid_items)
+            .map(|(item, output_dir, output_file, format)| {
                 let permit = limit.clone();
                 let progress_channel = progress_channel.clone();
 
                 async move {
-                    let _permit = permit.acquire().await.ok()?;
+                    let path = item.path.clone();
+                    let path_display = path.to_string_lossy().to_string();
 
-                    let parent = item.path.parent()?;
-                    let output_dir = parent.join(format!("{}-output", self.app_name));
-
-                    fs::create_dir_all(&output_dir).await.ok()?;
-
-                    let format = ImageReader::open(&item.path).ok()?.format()?;
-                    let ext = match format {
-                        ImageFormat::Jpeg => "jpg",
-                        ImageFormat::Png => "png",
-                        ImageFormat::WebP => "webp",
-                        ImageFormat::Gif => "gif",
-                        _ => "img",
+                    let _permit = match permit.acquire().await {
+                        Ok(p) => p,
+                        Err(err) => {
+                            _ = progress_channel.send(path_display.clone());
+                            return (path, Some(format!("[{path_display}] {err}")));
+                        }
                     };
 
-                    let file_name = item.path.file_stem()?.to_string_lossy();
-                    let output_path = output_dir.join(format!("{file_name}.{ext}"));
-                    let msg = item.path.to_string_lossy().to_string();
+                    if let Err(err) = fs::create_dir_all(&output_dir).await {
+                        _ = progress_channel.send(path_display.clone());
+                        return (path, Some(format!("[{path_display}] {err}")));
+                    }
 
-                    let res = tokio::task::spawn_blocking(move || {
+                    let output_path = output_dir.join(&output_file);
+                    let err = match tokio::task::spawn_blocking(move || {
                         item.apply_and_save(&output_path, format)
                             .err()
                             .map(|err| format!("[{}] {err}", item.path.to_string_lossy()))
                     })
                     .await
-                    .ok()?;
+                    {
+                        Ok(res) => res,
+                        Err(err) => Some(format!("[{path_display}] {err}")),
+                    };
 
-                    progress_channel.send(msg).ok()?;
+                    _ = progress_channel.send(path_display);
 
-                    res
+                    (path, err)
                 }
             })
             .buffer_unordered(16)
             .collect()
             .await;
 
-        let failed: Vec<String> = res.into_iter().flatten().collect();
+        let mut succeeded: Vec<PathBuf> = Vec::new();
+        for (path, err) in res {
+            if let Some(err) = err {
+                failed.push(err);
+            } else {
+                succeeded.push(path);
+            }
+        }
 
         if !failed.is_empty() {
             let timestamp = chrono::Local::now().format("%Y%m%d%H%M%S");
@@ -174,7 +243,7 @@ impl State {
             _ = fs::write(path, failed.join("\n")).await;
         }
 
-        failed
+        ProcessResult { succeeded, failed }
     }
 
     pub async fn move_to_trash(&self, paths: Vec<PathBuf>) -> Vec<String> {
@@ -250,5 +319,71 @@ impl State {
         } else {
             Ok(String::new())
         }
+    }
+}
+
+fn validate_file_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+
+    if name.is_empty() {
+        return Err("file name cannot be empty".to_string());
+    }
+
+    if name == "." || name == ".." {
+        return Err("invalid file name".to_string());
+    }
+
+    if name.ends_with('.') || raw.ends_with(' ') {
+        return Err("file name cannot end with a dot or space".to_string());
+    }
+
+    const INVALID_CHARS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+    if name.chars().any(|c| c.is_control() || INVALID_CHARS.contains(&c)) {
+        return Err("file name contains invalid characters".to_string());
+    }
+
+    let upper = name.to_ascii_uppercase();
+    let base = upper.split('.').next().unwrap_or(&upper);
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+        "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    if RESERVED.contains(&base) {
+        return Err("file name is reserved by Windows".to_string());
+    }
+
+    Ok(name.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_file_name;
+
+    #[test]
+    fn accepts_valid_names() {
+        assert_eq!(validate_file_name("Screenshot (153)").unwrap(), "Screenshot (153)");
+        assert_eq!(validate_file_name("my_photo-01.final").unwrap(), "my_photo-01.final");
+        assert_eq!(validate_file_name("  trimmed").unwrap(), "trimmed");
+    }
+
+    #[test]
+    fn rejects_invalid_names() {
+        assert!(validate_file_name("").is_err());
+        assert!(validate_file_name("   ").is_err());
+        assert!(validate_file_name(".").is_err());
+        assert!(validate_file_name("..").is_err());
+        assert!(validate_file_name("a/b").is_err());
+        assert!(validate_file_name("a\\b").is_err());
+        assert!(validate_file_name("a:b").is_err());
+        assert!(validate_file_name("a*b").is_err());
+        assert!(validate_file_name("a?b").is_err());
+        assert!(validate_file_name("a<b").is_err());
+        assert!(validate_file_name("a>b").is_err());
+        assert!(validate_file_name("a\"b").is_err());
+        assert!(validate_file_name("a|b").is_err());
+        assert!(validate_file_name("trailing.").is_err());
+        assert!(validate_file_name("trailing ").is_err());
+        assert!(validate_file_name("CON").is_err());
+        assert!(validate_file_name("nul.txt").is_err());
     }
 }

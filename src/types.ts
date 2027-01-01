@@ -1,5 +1,11 @@
+export type ProcessResult = {
+  succeeded: string[]
+  failed: string[]
+}
+
 export type Picture = {
   path: string // path to image
+  name: string // file name stem without extension
   thumbnail?: string | null // path to thumbnail
 
   h: number // original height

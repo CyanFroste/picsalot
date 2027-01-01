@@ -17,10 +17,18 @@ impl From<anyhow::Error> for Error {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessResult {
+    pub succeeded: Vec<PathBuf>,
+    pub failed: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Picture {
     pub path: PathBuf,
+    pub name: String, // file name stem without extension
     pub thumbnail: Option<PathBuf>, // path to thumbnail
 
     pub h: u32, // original height

@@ -1,5 +1,5 @@
 use crate::state::State;
-use crate::types::{Error, Picture};
+use crate::types::{Error, Picture, ProcessResult};
 use std::path::PathBuf;
 use tauri::State as StateGuard;
 use tauri::ipc::Channel;
@@ -17,7 +17,7 @@ pub async fn process_pictures(
     state: StateGuard<State, '_>,
     items: Vec<Picture>,
     progress_channel: Channel<String>,
-) -> Result<Vec<String>, Error> {
+) -> Result<ProcessResult, Error> {
     Ok(state.process_pictures(items, progress_channel).await)
 }
 

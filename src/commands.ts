@@ -1,12 +1,12 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import type { Picture } from '@/types'
+import type { Picture, ProcessResult } from '@/types'
 
 export async function getPictures(path: string) {
   return await invoke<Picture[]>('get_pictures', { path })
 }
 
 export async function processPictures(items: Picture[], progressChannel: Channel<string>) {
-  return await invoke<string[]>('process_pictures', { items, progressChannel })
+  return await invoke<ProcessResult>('process_pictures', { items, progressChannel })
 }
 
 export async function moveToTrash(paths: string[]) {
