@@ -31,8 +31,8 @@ impl State {
         _ = std::fs::create_dir_all(&log_dir);
 
         let ocr_engine = (|| -> Result<OcrEngine> {
-            let detection_model_path = resource_dir.join("models/ocr/text-detection.rten");
-            let rec_model_path = resource_dir.join("models/ocr/text-recognition.rten");
+            let detection_model_path = resource_dir.join("models/ocr/text-detection.onnx");
+            let rec_model_path = resource_dir.join("models/ocr/text-recognition.onnx");
 
             let detection_model = Model::load_file(detection_model_path)?;
             let recognition_model = Model::load_file(rec_model_path)?;

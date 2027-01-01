@@ -1,0 +1,10 @@
+allowBuilds:
+  '@heroui/shared-utils': true
+minimumReleaseAgeExclude:
+  - framer-motion@15.1.0
+  - motion-dom@15.1.0
+  - motion@15.1.0
+publicHoistPattern:
+  - '*@heroui/*'
+  - '*cropperjs*'
+
