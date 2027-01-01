@@ -32,12 +32,11 @@ A simple batch image editor for **Windows** and **Linux**.
 
 ### Development
 
+Made with Rust, Tauri, TypeScript and React.
+
 Found a bug or have a feature request? Please open an [ISSUE](https://github.com/CyanFroste/picsalot/issues) to get it fixed.
 
-Made with Rust, Tauri, TypeScript and React.  
-Thanks to [ocrs](https://github.com/robertknight/ocrs) and [rten](https://github.com/robertknight/rten) for offline OCR.
-
-#### Local Commands
+#### Local
 
 ```powershell
 pnpm install       # Install dependencies
@@ -53,6 +52,7 @@ Copyright © 2026 Cyan Froste
 Picsalot is licensed under the Apache License, Version 2.0.  
 See the [LICENSE](https://github.com/CyanFroste/picsalot/blob/main/LICENSE) file for more details.
 
-#### Icons
+#### Attributions
 
+- [Picture icons created by Magnific - Flaticon](https://www.flaticon.com/free-icons/picture)
 - [Lucide Icons](https://lucide.dev/icons/)
